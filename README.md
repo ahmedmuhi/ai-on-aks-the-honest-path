@@ -201,6 +201,9 @@ scripts/
   install-airunway-automatic.sh
   deploy-phi4-mini.sh
   kars-agent-demo.sh
+talk/
+  slides-outline.md
+  demo-run-of-show.md
 ```
 
 Built and verified with AKS Automatic, AI Runway, managed KAITO, vLLM, NVIDIA T4, KARS, AgentMesh, OpenClaw, and Azure OpenAI.
