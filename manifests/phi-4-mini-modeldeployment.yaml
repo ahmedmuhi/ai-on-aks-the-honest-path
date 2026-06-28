@@ -1,0 +1,23 @@
+# Phase C — the clean AI Runway path.
+# Renders to a KAITO Workspace (preset: microsoft/Phi-4-mini-instruct,
+# instanceType from the provider env set in Phase B) → managed KAITO
+# auto-provisions a T4 → vLLM serves an OpenAI-compatible endpoint.
+#
+# Apply:  kubectl apply -f phi-4-mini-modeldeployment.yaml
+# Then apply the two T4 runtime fixes from the README (safeguards exclusion +
+# VLLM_ATTENTION_BACKEND=TRITON_ATTN + trimmed --max-model-len).
+apiVersion: airunway.ai/v1alpha1
+kind: ModelDeployment
+metadata:
+  name: phi-4-mini
+  namespace: default
+spec:
+  model:
+    id: microsoft/Phi-4-mini-instruct   # open weights, Phi3ForCausalLM, ~3.8B / ~7.7GB — fits a 16GB T4
+  engine:
+    type: vllm
+  provider:
+    name: kaito
+  resources:
+    gpu:
+      count: 1
