@@ -73,7 +73,8 @@ Run the agent:
 ./scripts/kars-agent-demo.sh smoke
 ```
 
-Enable real web search:
+Real web search is enabled by the bring-up script. Re-run only if the sandbox
+pod was recreated:
 
 ```bash
 ./scripts/enable-openclaw-real-search.sh
@@ -89,6 +90,18 @@ Open the browser gateway:
 
 ```bash
 ./scripts/kars-agent-demo.sh open
+```
+
+Ask:
+
+```text
+What are some highlights announced at Microsoft Build 2026?
+```
+
+Expected tool path:
+
+```text
+web_search -> web_fetch -> cited summary
 ```
 
 ## Close

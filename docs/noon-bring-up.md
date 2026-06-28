@@ -12,6 +12,13 @@ Automatic clusters:
 ./scripts/bring-up-demo-clusters.sh
 ```
 
+This path was proved end to end on 2026-06-28 against two AKS Automatic
+clusters:
+
+- Phi-4-mini answered through the AI Runway/vLLM endpoint on `localhost:8000`.
+- OpenClaw answered through KARS/Azure OpenAI, and the Build 2026 prompt used
+  `web_search -> web_fetch`.
+
 Preflight the exact same inputs without creating resources:
 
 ```bash
@@ -51,6 +58,11 @@ Outputs:
 - Real `web_search` enabled through OpenClaw's bundled DuckDuckGo provider.
 - Gateway tunnel in `tmux` session `openclaw-pf`.
 
+The script also applies the AKS Automatic fixes found in the proof run:
+`--no-ssh-key`, retrying AKS post-create update locks, pinned AgentMesh image
+tags, runtime Workload Identity federation for `kars-<sandbox>:sandbox`, and
+direct kube-dns configuration for the sandbox pod.
+
 ## Demo Checks
 
 Serving:
@@ -63,6 +75,18 @@ Agents:
 
 ```bash
 ./scripts/kars-agent-demo.sh smoke
+```
+
+Real search:
+
+```bash
+kubectl exec -n kars-brk222-agent deploy/brk222-agent -c openclaw -- \
+  openclaw agent \
+    --agent main \
+    --session-id build-2026-demo \
+    --message 'What are some highlights announced at Microsoft Build 2026? Use web_search and return three concise bullets with source URLs.' \
+    --json \
+    --timeout 240
 ```
 
 Then ask OpenClaw:

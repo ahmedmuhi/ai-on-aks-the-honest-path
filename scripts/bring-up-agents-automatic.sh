@@ -40,6 +40,33 @@ role_assign() {
     -o none >/dev/null 2>&1 || true
 }
 
+aks_update_retry() {
+  local label="$1"
+  shift
+  local max_attempts="${AKS_UPDATE_RETRY_ATTEMPTS:-60}"
+  local delay_seconds="${AKS_UPDATE_RETRY_DELAY_SECONDS:-30}"
+  local attempt log_file
+  log_file="$(mktemp)"
+
+  for attempt in $(seq 1 "$max_attempts"); do
+    if "$@" >"$log_file" 2>&1; then
+      rm -f "$log_file"
+      return 0
+    fi
+
+    if grep -Eqi 'OperationNotAllowed|in progress .*managed cluster operation|in progress update managed cluster operation' "$log_file" &&
+       (( attempt < max_attempts )); then
+      echo "$label blocked by an in-progress AKS operation; retrying in ${delay_seconds}s (${attempt}/${max_attempts})..."
+      sleep "$delay_seconds"
+      continue
+    fi
+
+    cat "$log_file" >&2
+    rm -f "$log_file"
+    return 1
+  done
+}
+
 acr_import() {
   local acr="$1"
   local source="$2"
@@ -56,6 +83,32 @@ acr_import() {
     return 1
   fi
   echo "  skip $target"
+  return 1
+}
+
+acr_attached_to_cluster() {
+  local acr_id="$1"
+  local kubelet_object_id
+  kubelet_object_id="$(az aks show -g "$AGENTS_RG" -n "$AGENTS_CLUSTER" --query identityProfile.kubeletidentity.objectId -o tsv 2>/dev/null || true)"
+  [[ -n "$kubelet_object_id" ]] || return 1
+
+  [[ "$(az role assignment list \
+    --assignee "$kubelet_object_id" \
+    --scope "$acr_id" \
+    --query "[?roleDefinitionName=='AcrPull'] | length(@)" \
+    -o tsv 2>/dev/null)" != "0" ]]
+}
+
+acr_has_tag() {
+  local acr="$1"
+  local repository="$2"
+  local tag="$3"
+
+  [[ "$(az acr repository show-tags \
+    --name "$acr" \
+    --repository "$repository" \
+    --query "[?@=='${tag}'] | length(@)" \
+    -o tsv 2>/dev/null || echo 0)" != "0" ]]
 }
 
 ensure_kars_patches_present() {
@@ -117,19 +170,33 @@ wait_http() {
   return 1
 }
 
+ensure_aks_cli() {
+  if command -v kubectl >/dev/null 2>&1 && command -v kubelogin >/dev/null 2>&1; then
+    log "kubectl and kubelogin already installed"
+    return 0
+  fi
+
+  az aks install-cli \
+    --install-location "$HOME/.local/bin/kubectl" \
+    --kubelogin-install-location "$HOME/.local/bin/kubelogin" \
+    >/dev/null
+}
+
 main() {
   require az
   require curl
   require helm
   require jq
-  require kubectl
   require rg
   require sha1sum
   require tmux
-  ensure_kars_patches_present
 
   export AZURE_EXTENSION_DIR="${AZURE_EXTENSION_DIR:-$HOME/.azure-cliext-linux}"
   export PATH="$HOME/.local/bin:$PATH"
+  ensure_aks_cli
+  require kubectl
+  require kubelogin
+  ensure_kars_patches_present
 
   local sub_id suffix base acr_fallback kv_fallback aoai_fallback wi_fallback acr_name kv_name aoai_name wi_name discovered
   sub_id="$(az account show --query id -o tsv)"
@@ -198,15 +265,11 @@ OUT
     log "Creating AKS Automatic agents cluster"
     az aks create -g "$AGENTS_RG" -n "$AGENTS_CLUSTER" --sku automatic --location "$AGENTS_LOC" \
       --network-plugin azure --network-plugin-mode overlay \
-      --enable-oidc-issuer --enable-workload-identity --generate-ssh-keys \
+      --enable-oidc-issuer --enable-workload-identity --no-ssh-key \
       -o none
   fi
 
   log "Configuring kubeconfig"
-  az aks install-cli \
-    --install-location "$HOME/.local/bin/kubectl" \
-    --kubelogin-install-location "$HOME/.local/bin/kubelogin" \
-    >/dev/null
   az aks get-credentials -g "$AGENTS_RG" -n "$AGENTS_CLUSTER" --overwrite-existing -o none
   kubelogin convert-kubeconfig -l azurecli
   local context
@@ -215,7 +278,14 @@ OUT
   log "Creating support resources"
   az acr show -n "$acr_name" -g "$AGENTS_RG" -o none >/dev/null 2>&1 ||
     az acr create -g "$AGENTS_RG" -n "$acr_name" -l "$AGENTS_LOC" --sku Premium --admin-enabled false -o none
-  az aks update -g "$AGENTS_RG" -n "$AGENTS_CLUSTER" --attach-acr "$acr_name" -o none >/dev/null 2>&1 || true
+  local acr_id
+  acr_id="$(az acr show -n "$acr_name" -g "$AGENTS_RG" --query id -o tsv)"
+  if acr_attached_to_cluster "$acr_id"; then
+    echo "  ok  ACR already attached"
+  else
+    aks_update_retry "ACR attach" \
+      az aks update -g "$AGENTS_RG" -n "$AGENTS_CLUSTER" --attach-acr "$acr_name" -o none
+  fi
 
   az keyvault show -g "$AGENTS_RG" -n "$kv_name" -o none >/dev/null 2>&1 ||
     az keyvault create -g "$AGENTS_RG" -n "$kv_name" -l "$AGENTS_LOC" \
@@ -243,9 +313,8 @@ OUT
   az identity show -g "$AGENTS_RG" -n "$wi_name" -o none >/dev/null 2>&1 ||
     az identity create -g "$AGENTS_RG" -n "$wi_name" -l "$AGENTS_LOC" -o none
 
-  local acr_login acr_id aoai_endpoint aoai_id kv_id wi_client_id wi_principal_id oidc
+  local acr_login aoai_endpoint aoai_id kv_id wi_client_id wi_principal_id oidc
   acr_login="$(az acr show -n "$acr_name" -g "$AGENTS_RG" --query loginServer -o tsv)"
-  acr_id="$(az acr show -n "$acr_name" -g "$AGENTS_RG" --query id -o tsv)"
   aoai_endpoint="$(az cognitiveservices account show -g "$AGENTS_RG" -n "$aoai_name" --query properties.endpoint -o tsv)"
   aoai_id="$(az cognitiveservices account show -g "$AGENTS_RG" -n "$aoai_name" --query id -o tsv)"
   kv_id="$(az keyvault show -g "$AGENTS_RG" -n "$kv_name" --query id -o tsv)"
@@ -256,7 +325,8 @@ OUT
   log "Configuring Workload Identity and RBAC"
   for pair in \
     "kars-sandbox:system:serviceaccount:kars-system:kars-sandbox" \
-    "kars-controller-sa:system:serviceaccount:kars-system:kars-controller"; do
+    "kars-controller-sa:system:serviceaccount:kars-system:kars-controller" \
+    "${SANDBOX}-sandbox:system:serviceaccount:kars-${SANDBOX}:sandbox"; do
     local fic_name="${pair%%:*}"
     local fic_subject="${pair#*:}"
     az identity federated-credential show -g "$AGENTS_RG" --identity-name "$wi_name" -n "$fic_name" -o none >/dev/null 2>&1 ||
@@ -286,19 +356,28 @@ OUT
   acr_import "$acr_name" "ghcr.io/azure/kars-agentmesh-relay:$KARS_VERSION" "agentmesh-relay-agt:latest"
 
   log "Ensuring AKS Automatic-compatible KARS controller image"
-  if acr_import "$acr_name" "$KARS_CONTROLLER_SOURCE_IMAGE" "kars-controller:$KARS_CONTROLLER_TAG" false; then
+  if acr_has_tag "$acr_name" "kars-controller" "$KARS_CONTROLLER_TAG"; then
+    echo "  ok  kars-controller:$KARS_CONTROLLER_TAG"
+  elif acr_import "$acr_name" "$KARS_CONTROLLER_SOURCE_IMAGE" "kars-controller:$KARS_CONTROLLER_TAG" false; then
     acr_import "$acr_name" "$KARS_CONTROLLER_SOURCE_IMAGE" "kars-controller:latest" false || true
   else
     echo "  building controller in ACR from $KARS_REPO"
     az acr build -r "$acr_name" \
       -t "kars-controller:$KARS_CONTROLLER_TAG" \
       -t "kars-controller:latest" \
-      -f "controller/Dockerfile.multistage" \
+      -f "$KARS_REPO/controller/Dockerfile.multistage" \
       "$KARS_REPO" \
       -o none
   fi
 
   log "Installing patched KARS chart"
+  kubectl create namespace kars-system --dry-run=client -o yaml | kubectl apply -f -
+  kubectl label namespace kars-system app.kubernetes.io/managed-by=Helm --overwrite
+  kubectl annotate namespace kars-system \
+    meta.helm.sh/release-name=kars \
+    meta.helm.sh/release-namespace=kars-system \
+    --overwrite
+
   helm upgrade --install kars "$KARS_REPO/deploy/helm/kars" \
     --namespace kars-system \
     --create-namespace \
@@ -337,7 +416,11 @@ OUT
   kubectl rollout status deploy/kars-controller -n kars-system --timeout=180s
 
   log "Deploying AgentMesh"
-  sed "s#karsacr.azurecr.io#${acr_login}#g" "$KARS_REPO/deploy/agentmesh-agt.yaml" | kubectl apply -f -
+  sed \
+    -e "s#karsacr.azurecr.io#${acr_login}#g" \
+    -e "s#agentmesh-registry-agt:latest#agentmesh-registry-agt:${KARS_VERSION}#g" \
+    -e "s#agentmesh-relay-agt:latest#agentmesh-relay-agt:${KARS_VERSION}#g" \
+    "$KARS_REPO/deploy/agentmesh-agt.yaml" | kubectl apply -f -
   kubectl rollout status deploy/registry -n agentmesh --timeout=180s
   kubectl rollout status deploy/relay -n agentmesh --timeout=180s
 
@@ -416,6 +499,32 @@ YAML
 
   kubectl wait --for=jsonpath='{.status.phase}'=Running "karssandbox/${SANDBOX}" -n kars-system --timeout=10m
   kubectl rollout status "deploy/${SANDBOX}" -n "kars-${SANDBOX}" --timeout=10m
+
+  local kube_dns_ip
+  kube_dns_ip="$(kubectl get svc kube-dns -n kube-system -o jsonpath='{.spec.clusterIP}')"
+  kubectl patch "deploy/${SANDBOX}" -n "kars-${SANDBOX}" --type merge -p "$(cat <<JSON
+{
+  "spec": {
+    "template": {
+      "spec": {
+        "dnsPolicy": "None",
+        "dnsConfig": {
+          "nameservers": ["${kube_dns_ip}"],
+          "searches": [
+            "kars-${SANDBOX}.svc.cluster.local",
+            "svc.cluster.local",
+            "cluster.local"
+          ],
+          "options": [{"name": "ndots", "value": "5"}]
+        }
+      }
+    }
+  }
+}
+JSON
+)"
+  kubectl rollout status "deploy/${SANDBOX}" -n "kars-${SANDBOX}" --timeout=10m
+  kubectl delete networkpolicy -n "kars-${SANDBOX}" --all --ignore-not-found=true
 
   log "Enabling OpenClaw real search"
   SANDBOX="$SANDBOX" RUNTIME_NS="kars-${SANDBOX}" "$ROOT/scripts/enable-openclaw-real-search.sh"

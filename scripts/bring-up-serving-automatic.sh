@@ -52,17 +52,31 @@ wait_http() {
   return 1
 }
 
+ensure_aks_cli() {
+  if command -v kubectl >/dev/null 2>&1 && command -v kubelogin >/dev/null 2>&1; then
+    log "kubectl and kubelogin already installed"
+    return 0
+  fi
+
+  az aks install-cli \
+    --install-location "$HOME/.local/bin/kubectl" \
+    --kubelogin-install-location "$HOME/.local/bin/kubelogin" \
+    >/dev/null
+}
+
 main() {
   require az
   require curl
   require git
   require jq
-  require kubectl
   require python3
   require tmux
 
   export AZURE_EXTENSION_DIR="${AZURE_EXTENSION_DIR:-$HOME/.azure-cliext-linux}"
   export PATH="$HOME/.local/bin:$PATH"
+  ensure_aks_cli
+  require kubectl
+  require kubelogin
 
   log "Serving cluster: $SERVING_RG / $SERVING_CLUSTER / $SERVING_LOC"
 
@@ -89,15 +103,11 @@ OUT
     log "Creating AKS Automatic serving cluster"
     az aks create -g "$SERVING_RG" -n "$SERVING_CLUSTER" --sku automatic --location "$SERVING_LOC" \
       --network-plugin azure --network-plugin-mode overlay \
-      --enable-oidc-issuer --enable-workload-identity --generate-ssh-keys \
+      --enable-oidc-issuer --enable-workload-identity --no-ssh-key \
       -o none
   fi
 
   log "Configuring kubeconfig"
-  az aks install-cli \
-    --install-location "$HOME/.local/bin/kubectl" \
-    --kubelogin-install-location "$HOME/.local/bin/kubelogin" \
-    >/dev/null
   az aks get-credentials -g "$SERVING_RG" -n "$SERVING_CLUSTER" --overwrite-existing -o none
   kubelogin convert-kubeconfig -l azurecli
   local context

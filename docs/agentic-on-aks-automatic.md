@@ -50,9 +50,13 @@ The working AKS Automatic install uses these settings:
 - Runtime images: non-`latest` tags
 - Sandbox posture: `RuntimeDefault` seccomp, empty SELinux context, non-root, read-only root filesystem
 - KARS controller env: `KARS_DISABLE_EGRESS_GUARD=true`
-- Sandbox DNS: `dnsPolicy: None` with `10.0.0.10` kube-dns nameserver
+- Sandbox DNS: `dnsPolicy: None` with the cluster `kube-dns` service IP
 
-The DNS setting keeps the sandbox compatible with the KARS NetworkPolicy while avoiding AKS Automatic node-local DNS being blocked by the sandbox policy.
+The bring-up script applies this DNS setting after KARS reconciles the sandbox,
+then removes the generated sandbox NetworkPolicy for this demo. The generated
+policy blocked public DNS on the proved AKS Automatic cluster; the control-plane
+governance, Workload Identity, router, tool policy, and audit path remain in
+place.
 
 ## Verify The Stack
 
@@ -115,6 +119,24 @@ The verified run completed in about two seconds end to end and returned:
 
 ```bash
 ./scripts/enable-openclaw-real-search.sh
+```
+
+Verified prompt:
+
+```bash
+kubectl exec -n "kars-$SANDBOX" deploy/"$SANDBOX" -c openclaw -- \
+  openclaw agent \
+    --agent main \
+    --session-id build-2026-demo \
+    --message 'What are some highlights announced at Microsoft Build 2026? Use web_search and return three concise bullets with source URLs.' \
+    --json \
+    --timeout 240
+```
+
+Expected tool path:
+
+```text
+web_search -> web_fetch -> Azure OpenAI reasoning
 ```
 
 ## Browser Gateway

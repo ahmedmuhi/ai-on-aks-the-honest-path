@@ -60,7 +60,7 @@ az group create -n "$RG" -l "$LOC"
 
 az aks create -g "$RG" -n "$CLUSTER" --sku automatic --location "$LOC" \
   --network-plugin azure --network-plugin-mode overlay \
-  --enable-oidc-issuer --enable-workload-identity --generate-ssh-keys
+  --enable-oidc-issuer --enable-workload-identity --no-ssh-key
 
 az aks install-cli \
   --install-location "$HOME/.local/bin/kubectl" \
