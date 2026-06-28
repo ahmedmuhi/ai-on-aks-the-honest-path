@@ -148,6 +148,12 @@ Once KARS is installed and the sandbox is running, verify the live path:
 ./scripts/kars-agent-demo.sh smoke
 ```
 
+Enable real web search in the OpenClaw dashboard:
+
+```bash
+./scripts/enable-openclaw-real-search.sh
+```
+
 Open the local OpenClaw gateway:
 
 ```bash
@@ -201,6 +207,7 @@ scripts/
   install-airunway-automatic.sh
   deploy-phi4-mini.sh
   kars-agent-demo.sh
+  enable-openclaw-real-search.sh
 talk/
   slides-outline.md
   demo-run-of-show.md

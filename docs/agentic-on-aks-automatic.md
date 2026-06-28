@@ -111,6 +111,12 @@ The verified run completed in about two seconds end to end and returned:
 }
 ```
 
+## Real Web Search
+
+```bash
+./scripts/enable-openclaw-real-search.sh
+```
+
 ## Browser Gateway
 
 ```bash

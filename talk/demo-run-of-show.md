@@ -73,6 +73,12 @@ Run the agent:
 ./scripts/kars-agent-demo.sh smoke
 ```
 
+Enable real web search:
+
+```bash
+./scripts/enable-openclaw-real-search.sh
+```
+
 Expected line in the JSON:
 
 ```text
@@ -98,4 +104,3 @@ Final point:
 ```text
 Managed AI is the fastest path. AKS is the control path. The job is knowing when each one is right.
 ```
-
