@@ -14,6 +14,8 @@ AKS Automatic
   -> managed KAITO add-on
   -> Phi-4-mini on an auto-provisioned T4
   -> OpenAI-compatible /v1/chat/completions
+  -> KARS/OpenClaw governed agent sandbox
+  -> Azure OpenAI / Foundry-backed agent inference
 ```
 
 ## Prerequisites
@@ -125,6 +127,33 @@ curl -s http://localhost:8000/v1/chat/completions \
 
 You can also use the AI Runway dashboard chat panel for the live demo.
 
+## 5. Add The Agentic Demo
+
+The serving demo uses your GPU. The agentic demo stays on AKS Automatic but calls a hosted Azure OpenAI / Foundry model:
+
+```text
+AKS Automatic
+  -> KARS controller
+  -> AgentMesh registry and relay
+  -> OpenClaw sandbox pod
+  -> KARS inference router
+  -> Azure OpenAI deployment
+```
+
+See [docs/agentic-on-aks-automatic.md](docs/agentic-on-aks-automatic.md) for the exact AKS Automatic recipe and the demo commands.
+
+Once KARS is installed and the sandbox is running, verify the live path:
+
+```bash
+./scripts/kars-agent-demo.sh smoke
+```
+
+Open the local OpenClaw gateway:
+
+```bash
+./scripts/kars-agent-demo.sh open
+```
+
 ## Timings And Size
 
 | Item | Demo value |
@@ -166,9 +195,12 @@ az group delete -n "$RG" --yes --no-wait
 ```text
 manifests/
   phi-4-mini-modeldeployment.yaml
+docs/
+  agentic-on-aks-automatic.md
 scripts/
   install-airunway-automatic.sh
   deploy-phi4-mini.sh
+  kars-agent-demo.sh
 ```
 
-Built and verified with AKS Automatic, AI Runway, managed KAITO, vLLM, and an NVIDIA T4.
+Built and verified with AKS Automatic, AI Runway, managed KAITO, vLLM, NVIDIA T4, KARS, AgentMesh, OpenClaw, and Azure OpenAI.
