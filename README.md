@@ -38,7 +38,22 @@ If Azure CLI in WSL shares `~/.azure` with Windows and an extension misbehaves, 
 export AZURE_EXTENSION_DIR="$HOME/.azure-cliext-linux"
 ```
 
-## 1. Create The Cluster
+## Fast Path
+
+For talk-day rebuilds, use the push-button bring-up:
+
+```bash
+./scripts/bring-up-demo-clusters.sh
+```
+
+That creates both AKS Automatic clusters:
+
+- Serving: AI Runway + managed KAITO + Phi-4-mini on T4.
+- Agents: KARS + AgentMesh + OpenClaw + real web search.
+
+See [docs/noon-bring-up.md](docs/noon-bring-up.md) for the exact checklist and recovery commands.
+
+## 1. Create The Serving Cluster
 
 ```bash
 az group create -n "$RG" -l "$LOC"
@@ -142,6 +157,12 @@ AKS Automatic
 
 See [docs/agentic-on-aks-automatic.md](docs/agentic-on-aks-automatic.md) for the exact AKS Automatic recipe and the demo commands.
 
+For the smooth path, run the automated agentic bring-up:
+
+```bash
+./scripts/bring-up-agents-automatic.sh
+```
+
 Once KARS is installed and the sandbox is running, verify the live path:
 
 ```bash
@@ -202,8 +223,12 @@ az group delete -n "$RG" --yes --no-wait
 manifests/
   phi-4-mini-modeldeployment.yaml
 docs/
+  noon-bring-up.md
   agentic-on-aks-automatic.md
 scripts/
+  bring-up-demo-clusters.sh
+  bring-up-serving-automatic.sh
+  bring-up-agents-automatic.sh
   install-airunway-automatic.sh
   deploy-phi4-mini.sh
   kars-agent-demo.sh
